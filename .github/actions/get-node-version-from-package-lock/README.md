@@ -18,24 +18,17 @@ flowchart TD
     CheckEngines -->|Yes| ParseSemver[Parse semver range<br/>with semver package]
     CheckEngines -->|No| UseLock
     
-    ParseSemver --> FilterLTS[Filter to LTS versions<br/>14, 16, 18, 20, 22, 24...]
+    ParseSemver --> FilterLTS[Filter to LTS versions<br/>22, 24, 26...]
     FilterLTS --> FindFirst[Find first LTS version<br/>satisfying range]
     FindFirst --> FoundLTS{Version found?}
     
     FoundLTS -->|Yes| UseEngines[Use engines.node version]
     FoundLTS -->|No| UseLock
     
-    UseLock --> CheckLockVersion{package-lock.json<br/>lockfileVersion}
-    CheckLockVersion -->|1| Use14[Use Node 14]
-    CheckLockVersion -->|2| Use16[Use Node 16]
-    CheckLockVersion -->|3| Use18[Use Node 18]
-    CheckLockVersion -->|default| UseDefault[Use Node 16]
+    UseLock --> UseDefault[Use Node 22 LTS fallback]
     
     UseEnv --> Output([Output version])
     UseEngines --> Output
-    Use14 --> Output
-    Use16 --> Output
-    Use18 --> Output
     UseDefault --> Output
 ```
 
@@ -55,7 +48,7 @@ The action checks for Node.js version in this order:
   id: nodeversion
 
 - name: Setup Node.js
-  uses: actions/setup-node@v4
+  uses: actions/setup-node@v7
   with:
     node-version: ${{ steps.nodeversion.outputs.version }}
 ```
@@ -70,7 +63,7 @@ Set a `NODE_VERSION` repository variable in GitHub:
 1. Go to repository **Settings → Secrets and variables → Actions → Variables tab**
 2. Click **New repository variable**
 3. Name: `NODE_VERSION`
-4. Value: `20` or `22` or any Node.js major version
+4. Value: `22` or `24` or any Node.js major version
 5. Click **Add variable**
 
 ### Option 2: package.json engines field
@@ -82,19 +75,19 @@ Add the `engines.node` field to `package.json` with a semver range:
   "name": "my-project",
   "version": "1.0.0",
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   }
 }
 ```
 
-The action uses the **semver** package to properly parse complex version ranges and automatically selects the **highest even-numbered (LTS) major version** that satisfies the range:
+The action uses the **semver** package to properly parse complex version ranges and automatically selects the **earliest supported even-numbered (LTS) major version** that satisfies the range:
 
-- `>=20.0.0` → `20`
-- `>=18.0.0 <22` → `18`
-- `>=18.10.3 <22` → `18`
-- `20.x` → `20`
+- `>=22.0.0` → `22`
+- `>=22.14.0 <26` → `22`
+- `>=24.11.0` → `24`
+- `24.x` → `24`
 
-**Note:** The action only considers LTS versions (even major numbers: 14, 16, 18, 20, 22, 24, etc.) and returns the major version number. The `actions/setup-node` action will automatically select the appropriate patch version.
+**Note:** The action only considers active/maintenance LTS versions (even major numbers starting at 22: 22, 24, 26, etc.) and returns the major version number (falling back to Node `22` when `package-lock.json` is used). The `actions/setup-node` action will automatically select the appropriate patch version.
 
 ## Outputs
 
