@@ -8,6 +8,10 @@ on:
   pull_request:
     types: [opened, reopened, synchronize, ready_for_review]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -51,7 +55,9 @@ jobs:
       - if: steps.should_run.outputs.shouldrun == 'true' 
         name: Check if Node.js project and has package.json
         id: packagejson
-        run: test -e ./package.json && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
+        run: |
+          test -e ./package.json && echo "exists=true" >> "$GITHUB_OUTPUT" || echo "exists=false" >> "$GITHUB_OUTPUT"
+          test -e ./package-lock.json && echo "lockfile=true" >> "$GITHUB_OUTPUT" || echo "lockfile=false" >> "$GITHUB_OUTPUT"
         shell: bash
       - if: steps.packagejson.outputs.exists == 'true'
         name: Determine what node version to use
@@ -65,6 +71,8 @@ jobs:
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: "${{ steps.lockversion.outputs.version }}"
+          cache: ${{ steps.packagejson.outputs.lockfile == 'true' && 'npm' || '' }}
+          cache-dependency-path: '**/package-lock.json'
       - if: steps.lockversion.outputs.version == '18' && matrix.os == 'windows-latest'
         #npm cli 10 is buggy because of some cache issue
         name: Install npm cli 8
