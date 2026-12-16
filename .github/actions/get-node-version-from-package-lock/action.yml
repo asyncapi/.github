@@ -19,10 +19,10 @@ runs:
         # packages using absolute paths, so we resolve $RUNNER_TEMP path in the script.
         mkdir -p "$RUNNER_TEMP/github-script-deps"
         cd "$RUNNER_TEMP/github-script-deps"
-        npm install semver@7.7.3 --no-package-lock --no-save
+        npm install semver@7.8.6 --no-package-lock --no-save
       
     - name: Get Node version
-      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
       id: getnode
       env:
         # Map the composite action input to an environment variable for the script
@@ -53,15 +53,15 @@ runs:
               core.info(`Found engines.node in package.json: ${enginesNode}`);
               
               // Use semver to determine the best matching Node.js version
-              // Check against LTS (even-numbered) major versions
-              const ltsMajorVersions = [14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34];
+              // Check against supported LTS (even-numbered) major versions
+              const ltsMajorVersions = [22, 24, 26, 28, 30, 32, 34];
               
               // Find the first even major version that satisfies the range
               let selectedVersion = null;
               for (const major of ltsMajorVersions) {
                 // Check if the major version range intersects with enginesNode
                 // Use a high patch version to ensure we're checking the full major version range
-                // Works well even with ranges like ">=16.10.3 <18" and picks 16
+                // Works well even with ranges like ">=22.14.0 <24" and picks 22
                 if (semver.satisfies(`${major}.999.999`, enginesNode)) {
                   selectedVersion = major;
                   break;
@@ -90,22 +90,8 @@ runs:
           const packageLock = require(packageLockLocation);
 
           const packageLockVersion = packageLock.lockfileVersion;
-          let nodeVersion;
+          // Legacy Node 14/16/18/20 fallbacks are EOL; default to supported Node 22 LTS.
+          const nodeVersion = '22';
 
-          switch (packageLockVersion) {
-            case 1:
-                nodeVersion = '14'
-                break;
-            case 2:
-                nodeVersion = '16'
-                break;
-            case 3:
-                nodeVersion = '18'
-                break;
-            default:
-                nodeVersion = '16'
-                break;
-          }
-          
-          core.info(`Using Node.js version based on package-lock.json: ${nodeVersion}`);
+          core.info(`Using Node.js version ${nodeVersion} based on package-lock.json (lockfileVersion ${packageLockVersion})`);
           core.setOutput('version', nodeVersion);
