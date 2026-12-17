@@ -5,16 +5,17 @@
 name: Automerge For Humans
 
 on:
-  pull_request_target:
-    types:
-      - labeled
-      - unlabeled
-      - synchronize
-      - opened
-      - edited
-      - ready_for_review
-      - reopened
-      - unlocked                              # zizmor: ignore[dangerous-triggers] needed if we want author to be our bot
+  workflow_call:
+    inputs:
+      pull-request:
+        required: true
+        type: number
+      expected-state:
+        required: true
+        type: string
+    secrets:
+      GH_TOKEN:
+        required: true
 
 permissions: {}
 
@@ -24,10 +25,6 @@ jobs:
     permissions:
       contents: read # required for PR commit metadata reads
       pull-requests: read # required to read pull request details in github-script steps
-    # it runs only if PR actor is not a bot, at least not a bot that we know
-    if: |
-      github.event.pull_request.draft == false && 
-      !contains(fromJSON('["asyncapi-bot","dependabot[bot]","dependabot-preview[bot]"]'), github.event.pull_request.user.login)
     runs-on: ubuntu-latest
     steps:
       - name: Get PR authors
@@ -93,10 +90,45 @@ jobs:
 
             return coAuthors;
 
+      - name: Revalidate PR before handing off to automerge
+        id: validate
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ inputs.pull-request }}
+          EXPECTED_STATE: ${{ inputs.expected-state }}
+        with:
+          github-token: ${{ secrets.GH_TOKEN }}
+          script: |
+            core.setOutput('eligible', 'false');
+            const prNumber = Number(process.env.PR_NUMBER);
+            if (!Number.isSafeInteger(prNumber) || prNumber <= 0 ||
+                prNumber !== context.issue.number) return;
+
+            const { data: pull } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: prNumber
+            });
+            const excludedAuthors = ['asyncapi-bot', 'dependabot[bot]', 'dependabot-preview[bot]'];
+            const labels = pull.labels.map(label => label.name);
+            if (pull.state !== 'open' || pull.draft || excludedAuthors.includes(pull.user.login) ||
+                !labels.includes('ready-to-merge') || labels.includes('do-not-merge')) return;
+
+            const prState = require('node:crypto').createHash('sha256')
+              .update(JSON.stringify([pull.head.sha, pull.base.ref, pull.title, pull.body]))
+              .digest('hex');
+            if (prState !== process.env.EXPECTED_STATE) {
+              core.warning('PR changed after /rtm was processed; request /rtm again.');
+              return;
+            }
+            core.setOutput('eligible', 'true');
+
       - name: Automerge PR
+        if: steps.validate.outputs.eligible == 'true'
         uses: pascalgn/automerge-action@7961b8b5eec56cc088c140b56d864285eabd3f67 # v0.16.4
         env:
           GITHUB_TOKEN: "${{ secrets.GH_TOKEN }}"
+          # issue_comment does not include a pull_request object.
+          PULL_REQUEST: "${{ inputs.pull-request }}"
           MERGE_LABELS: "!do-not-merge,ready-to-merge"
           MERGE_METHOD: "squash"
           # Using the output of the previous step (`Co-authored-by: ...` lines) as commit description.

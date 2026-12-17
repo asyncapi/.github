@@ -31,29 +31,37 @@ jobs:
       )
 
     runs-on: ubuntu-latest
+    outputs:
+      pr-state: ${{ steps.label.outputs.pr-state }}
     steps:
       - name: Add ready-to-merge label
+        id: label
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           GITHUB_ACTOR: ${{ github.actor }}
         with:
-          # Use bot PAT, not the default GITHUB_TOKEN: events created by
-          # GITHUB_TOKEN do not trigger other workflows, so `Automerge For
-          # Humans` would never see the `labeled` event.
+          # Keep the bot identity for the label and existing out-of-date comment.
+          # The merge job is called explicitly below.
           github-token: ${{ secrets.GH_TOKEN }}
           script: |
-            const prDetailsUrl = context.payload.issue.pull_request.url;
-            const { data: pull } = await github.request(prDetailsUrl);
-            const { draft: isDraft} = pull;
-            if(!isDraft) {
-              console.log('adding ready-to-merge label...');
-              github.rest.issues.addLabels({
-                issue_number: context.issue.number,
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                labels: ['ready-to-merge']
-              })  
-            }
+            const { data: pull } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: context.issue.number
+            });
+            if (pull.state !== 'open' || pull.draft) return;
+
+            // Capture the state observed when handling the command, before labeling.
+            const prState = require('node:crypto').createHash('sha256')
+              .update(JSON.stringify([pull.head.sha, pull.base.ref, pull.title, pull.body]))
+              .digest('hex');
+
+            console.log('adding ready-to-merge label...');
+            await github.rest.issues.addLabels({
+              issue_number: context.issue.number,
+              ...context.repo,
+              labels: ['ready-to-merge']
+            });
+            core.setOutput('pr-state', prState);
 
             const { data: comparison } =
             await github.rest.repos.compareCommitsWithBasehead({
@@ -64,7 +72,7 @@ jobs:
             if (comparison.behind_by !== 0 && pull.mergeable_state === 'behind') {
               console.log(`This branch is behind the target by ${comparison.behind_by} commits`)
               console.log('adding out-of-date comment...');
-              github.rest.issues.createComment({
+              await github.rest.issues.createComment({
                 issue_number: context.issue.number,
                 owner: context.repo.owner,
                 repo: context.repo.repo,
@@ -77,6 +85,22 @@ jobs:
                        Thanks 😄`
               })
             }
+
+  automerge-for-humans:
+    needs: add-ready-to-merge-label
+    if: >
+      needs.add-ready-to-merge-label.outputs.pr-state != '' &&
+      !contains(github.event.comment.body, '/do-not-merge') &&
+      !contains(github.event.comment.body, '/dnm')
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/automerge-for-humans-merging.yml
+    with:
+      pull-request: ${{ github.event.issue.number }}
+      expected-state: ${{ needs.add-ready-to-merge-label.outputs.pr-state }}
+    secrets:
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   add-do-not-merge-label:
     name: Add do-not-merge label
