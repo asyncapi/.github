@@ -93,8 +93,8 @@ jobs:
       !contains(github.event.comment.body, '/do-not-merge') &&
       !contains(github.event.comment.body, '/dnm')
     permissions:
-      contents: read
-      pull-requests: read
+      contents: read # Required to read PR commit metadata in the reusable workflow
+      pull-requests: read # Required to read PR details and list commits
     uses: ./.github/workflows/automerge-for-humans-merging.yml
     with:
       pull-request: ${{ github.event.issue.number }}
